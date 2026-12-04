@@ -39,12 +39,13 @@ export function updateScan(state, dt, holding, targetInfo) {
     if (Math.floor(before * 4) !== Math.floor(state.scanProgress * 4)) sfxScanPing();
     if (state.scanProgress >= 1) {
       pm.planet.scanned = true;
-      pm.planet.survey = planetSurvey(pm.planet, state.currentInfo.richness);
+      pm.planet.survey = planetSurvey(pm.planet, state.currentInfo.richness, state.currentInfo.zone);
       sfxScanDone();
       const leveled = gainXp(state, 12, 'scan');
+      const guards = pm.planet.guardiansAlive ?? pm.planet.survey.guardians;
       discovery(state, 'Scan complete: ' + pm.planet.name,
         'Richest yield: ' + richestResource(pm.planet.survey) + '. Enemy level ' +
-        pm.planet.survey.enemyLevel + '.', 12);
+        pm.planet.survey.enemyLevel + '. Guardians: ' + guards + '.', 12);
       state.card = planetCard(state, pm.planet);
       events.push({ type: 'scanned', planet: pm.planet, leveled });
       state.scanProgress = 0;
@@ -56,7 +57,8 @@ export function updateScan(state, dt, holding, targetInfo) {
 }
 
 export function planetCard(state, planet) {
-  const s = planet.survey || planetSurvey(planet, state.currentInfo.richness);
+  const s = planet.survey || planetSurvey(planet, state.currentInfo.richness, state.currentInfo.zone);
+  const guards = planet.guardiansAlive ?? s.guardians ?? 0;
   const lines = [
     ['Type', planet.type.name + ' · ' + planet.type.temp],
     ['Fuel Crystal', String(s.crystal)],
@@ -65,8 +67,10 @@ export function planetCard(state, planet) {
   ];
   if (s.core) lines.push(['Tech Core', 'SIGNATURE PRESENT']);
   lines.push(['Enemy level', String(s.enemyLevel)]);
+  lines.push(['Guardians', guards > 0 ? guards + ' on patrol — landing blocked' : 'none — descent clear']);
   lines.push(['Hazard', s.hazard]);
-  if (planet.type.landable) lines.push(['Landing sites', s.sites + ' — press L to land']);
+  if (planet.type.landable && guards > 0) lines.push(['Landing', 'BLOCKED — break the guard']);
+  else if (planet.type.landable) lines.push(['Landing sites', s.sites + ' — press L to land']);
   else lines.push(['Landing', 'not landable (gas giant)']);
   return { title: planet.name, lines };
 }

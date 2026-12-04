@@ -62,8 +62,16 @@ export function resolveBoltHits(combat, targets, scene) {
       if (b.fromPlayer === t.isPlayer) continue;
       const d = b.mesh.position.distanceTo(t.pos);
       if (d < t.radius + 1.2) {
-        t.hp -= b.damage;
-        spawnBurst(b.mesh.position, b.fromPlayer ? 0x8ef7ff : 0xff6a4d, 8, 14, 0.4);
+        let remaining = b.damage;
+        let shieldHit = false;
+        if (t.shield > 0) {
+          const absorbed = Math.min(t.shield, remaining);
+          t.shield -= absorbed;
+          remaining -= absorbed;
+          shieldHit = absorbed > 0;
+        }
+        t.hp -= remaining;
+        spawnBurst(b.mesh.position, shieldHit ? 0xff8a5c : b.fromPlayer ? 0x8ef7ff : 0xff6a4d, 8, 14, 0.4);
         sfxHit();
         const killed = t.hp <= 0;
         if (killed) {
@@ -72,7 +80,7 @@ export function resolveBoltHits(combat, targets, scene) {
           spawnBurst(t.pos, 0xffe9b0, 24, 18, 0.7);
           sfxExplosion();
         }
-        events.push({ target: t, damage: Math.round(b.damage), killed, pos: b.mesh.position.clone() });
+        events.push({ target: t, damage: Math.round(b.damage), shieldHit, killed, pos: b.mesh.position.clone() });
         scene.remove(b.mesh);
         combat.bolts.splice(i, 1);
         break;
@@ -82,13 +90,18 @@ export function resolveBoltHits(combat, targets, scene) {
   return events;
 }
 
-export function lootForKill(kind, level, rng) {
+export function lootForKill(kind, level, rng, richness = 1) {
   const loot = [];
   const roll = rng();
   if (kind === 'drone') {
     loot.push(['alloy', 3 + Math.floor(rng() * 5 + level)]);
     if (roll < 0.4) loot.push(['crystal', 2 + Math.floor(rng() * 4)]);
     if (roll > 0.9) loot.push(['core', 1]);
+  } else if (kind === 'guardian') {
+    loot.push(['alloy', 9 + Math.floor(rng() * 8 + level)]);
+    loot.push(['crystal', 6 + Math.floor(rng() * 7 + level * 0.5)]);
+    if (rng() < 0.35) loot.push(['bio', 3 + Math.floor(rng() * 5)]);
+    if (rng() < Math.min(0.8, 0.22 + richness * 0.18)) loot.push(['core', 1]);
   } else if (kind === 'creature') {
     loot.push(['bio', 2 + Math.floor(rng() * 4 + level * 0.5)]);
     if (roll < 0.3) loot.push(['crystal', 1 + Math.floor(rng() * 3)]);

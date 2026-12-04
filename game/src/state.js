@@ -31,6 +31,7 @@ export function createGame(seed) {
     route: null,
     scannedStars: new Set([homeStar]),
     visitedStars: new Set([homeStar]),
+    clearedGuards: new Set(),
     resources: newResources(),
     systems: newShipSystems(),
     character: newCharacter(),

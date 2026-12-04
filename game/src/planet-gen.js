@@ -40,8 +40,20 @@ export function planetsOfStar(galaxy, starIndex, starNameStr) {
   return planets;
 }
 
+// Guardian strength follows the planet's wealth and the danger of its zone.
+export function guardianCountFor(planet, starRichness = 1, zone = 'Outer Verge', survey = null) {
+  const s = survey || planetSurvey(planet, starRichness, zone);
+  const wealth = s.crystal + s.alloy + s.bio + s.core * 35;
+  let count = wealth >= 78 ? 2 : wealth >= 42 ? 1 : 0;
+  if (planet.type.id === 'gas' && s.crystal >= 16) count = Math.max(count, 2);
+  if ((zone === 'Inner Drift' || zone === 'Core') && wealth >= 48) count += 1;
+  if (zone === 'Core' && wealth >= 78) count += 1;
+  if (zone === 'Outer Verge' && wealth < 85) count = Math.min(count, 1);
+  return Math.max(0, Math.min(3, count));
+}
+
 // Resource promise of a planet, revealed by scanning.
-export function planetSurvey(planet, starRichness) {
+export function planetSurvey(planet, starRichness, zone = 'Outer Verge') {
   const rng = makeRng(hashSeed(planet.seed, 'survey'));
   const rich = starRichness;
   const survey = {
@@ -53,6 +65,7 @@ export function planetSurvey(planet, starRichness) {
     sites: planet.type.landable ? 2 + Math.floor(rng() * 4) : 0,
     hazard: ['none', 'radiation', 'storms', 'apex fauna', 'unstable crust'][Math.floor(rng() * 5)],
   };
+  survey.guardians = guardianCountFor(planet, starRichness, zone, survey);
   return survey;
 }
 

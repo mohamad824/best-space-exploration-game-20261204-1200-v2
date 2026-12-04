@@ -6,6 +6,7 @@ import { buildShipMesh, setShipThrust } from './ship-build.js';
 import { newFlightState, updateFlight, shipBackDirection } from './ship-flight.js';
 import { newCombat, playerFire, updateBolts, resolveBoltHits, lootForKill } from './combat.js';
 import { spawnDroneWave, droneCountFor, updateDrones } from './enemies-space.js';
+import { spawnPlanetGuardians, updateGuardians, alertGuardians, livingGuardians, handleGuardianKilled } from './enemies-guardians.js';
 import { nearestScannable, updateScan } from './scan-system.js';
 import { hurtShip, regenMeters, useMedGel, useFuelCell, useShieldCharge } from './survival-meters.js';
 import { gainResource, resourceName } from './resources.js';
@@ -26,8 +27,10 @@ export function createSystemRuntime(ctx) {
   group.add(ship);
   const drones = spawnDroneWave(state, group, droneCountFor(state), state.currentInfo.threat + 1);
   if (drones.length) logEvent(state, '<b>' + drones.length + ' pirate drones</b> closing on the Emberstar.');
+  const guardians = spawnPlanetGuardians(state, group, group.userData.planetMeshes, planetWorldPos);
+  if (guardians.length) logEvent(state, '<b>' + guardians.length + ' guardian ships</b> hold orbit over guarded planets.');
   return {
-    group, ship, drones,
+    group, ship, drones, guardians,
     flight: newFlightState(),
     combat: newCombat(),
     flareTimer: 14 + Math.random() * 10,
@@ -77,7 +80,13 @@ export function updateSystemMode(ctx, dt) {
   const scanEvents = updateScan(state, dt, holding, near);
   for (const ev of scanEvents) {
     if (ev.leveled) ctx.onLevelUp();
+    if (alertGuardians(rt.guardians, ev.planet)) {
+      logEvent(state, 'Guardian ships over <b>' + ev.planet.name + '</b> answer the scan ping and break orbit.');
+    }
     if (ev.planet.survey && ev.planet.survey.core) showBanner(state, 'TECH CORE SIGNATURE', ev.planet.name + ' — land and dig it out');
+  }
+  if (holding && state.scanTarget && alertGuardians(rt.guardians, state.scanTarget.planet)) {
+    logEvent(state, 'Guardian ships over <b>' + state.scanTarget.planet.name + '</b> answer the scan ping and break orbit.');
   }
   if (state.scanTarget && state.scanProgress > 0) {
     u.scanRing.visible = true;
@@ -86,11 +95,15 @@ export function updateSystemMode(ctx, dt) {
     u.scanRing.scale.set(r, r, r);
   } else u.scanRing.visible = false;
 
-  // Drones + bolts.
+  // Drones, planet guardians + bolts.
   updateDrones(state, rt.drones, rt.combat, rt.group, rt.flight.pos, dt);
+  const guardianAlerts = updateGuardians(state, rt.guardians, rt.combat, rt.group, rt.flight.pos, dt, planetWorldPos);
+  for (const planet of guardianAlerts) {
+    logEvent(state, 'Guardian ships over <b>' + planet.name + '</b> break orbit to intercept.');
+  }
   updateBolts(rt.combat, dt, rt.group);
   const shipTarget = { pos: rt.flight.pos, radius: 2.6, hp: 9999, alive: true, isPlayer: true, kind: 'ship' };
-  const targets = [...rt.drones, shipTarget];
+  const targets = [...rt.drones, ...rt.guardians, shipTarget];
   const hits = resolveBoltHits(rt.combat, targets, rt.group);
   for (const hit of hits) {
     const sp = projectToScreen(camera, hit.pos);
@@ -98,6 +111,9 @@ export function updateSystemMode(ctx, dt) {
       const dead = hurtShip(state, hit.damage);
       if (sp) addPopup('-' + hit.damage + ' HULL', sp.x, sp.y, 'dmg');
       if (dead) ctx.loseGame('Pirate fire tore the Emberstar apart over ' + state.currentInfo.name + '.');
+    } else if (hit.target.kind === 'guardian') {
+      if (sp) addPopup(hit.shieldHit ? 'SHIELD -' + hit.damage : String(hit.damage), sp.x, sp.y, 'dmg');
+      if (hit.killed) handleGuardianKilled(ctx, hit.target);
     } else {
       if (sp) addPopup(String(hit.damage), sp.x, sp.y, 'dmg');
       if (hit.killed) onDroneKilled(ctx, hit.target);
@@ -175,7 +191,11 @@ export function updateSystemMode(ctx, dt) {
   camera.lookAt(rt.flight.pos.x, 0, rt.flight.pos.z);
 
   if (keyPressed('l')) {
-    if (near.target && near.target.planet.scanned && near.target.planet.type.landable && near.distance < 46) {
+    const guards = near.target ? livingGuardians(rt.guardians, near.target.planet) : 0;
+    if (near.target && near.target.planet.scanned && near.target.planet.type.landable && near.distance < 46 && guards > 0) {
+      alertGuardians(rt.guardians, near.target.planet);
+      logEvent(state, 'Guardians block descent — break the guard over <b>' + near.target.planet.name + '</b> (' + guards + ' remain).');
+    } else if (near.target && near.target.planet.scanned && near.target.planet.type.landable && near.distance < 46) {
       ctx.landOnPlanet(near.target.planet);
     } else if (near.target && !near.target.planet.scanned) {
       logEvent(state, 'Scan <b>' + near.target.planet.name + '</b> first (hold F).');
@@ -215,6 +235,17 @@ export function systemMarkers(ctx, project) {
     if (!d.alive) continue;
     const sp = project(d.pos.clone().add(new THREE.Vector3(0, 4, 0)));
     if (sp) markers.push({ text: 'PIRATE Lv' + d.level + ' · HP ' + Math.max(0, Math.ceil(d.hp)) + '/' + d.hpMax, x: sp.x, y: sp.y });
+  }
+  for (const g of rt.guardians) {
+    if (!g.alive) continue;
+    if (!g.alerted && g.pos.distanceTo(rt.flight.pos) > 90) continue;
+    const sp = project(g.pos.clone().add(new THREE.Vector3(0, 5.2, 0)));
+    if (!sp) continue;
+    const total = Math.max(0, g.shield + g.hp);
+    const max = g.shieldMax + g.hpMax;
+    const filled = Math.max(0, Math.min(10, Math.round((total / max) * 10)));
+    const bar = '█'.repeat(filled) + '░'.repeat(10 - filled);
+    markers.push({ text: g.name + ' [' + bar + '] ' + Math.ceil(total) + '/' + max, x: sp.x, y: sp.y });
   }
   const u = rt.group.userData;
   const placed = [];

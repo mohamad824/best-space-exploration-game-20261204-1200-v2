@@ -14,6 +14,7 @@ import { terrainHeight } from './surface-scene.js';
 import { showBanner, logEvent } from './discovery-log.js';
 import { renderShipyard } from './shipyard-ui.js';
 import { updateSystemScene } from './system-scene.js';
+import { poseGuardianPair } from './enemies-guardians.js';
 
 export function applyStaging(ctx, shot) {
   const { state } = ctx;
@@ -93,12 +94,12 @@ function stageSystem(ctx) {
   const u = rt.group.userData;
   const gasPm = u.planetMeshes.find((pm) => pm.planet.type.id === 'gas' && pm.planet.ringed) || u.planetMeshes[0];
   gasPm.planet.scanned = true;
-  gasPm.planet.survey = planetSurvey(gasPm.planet, state.currentInfo.richness);
+  gasPm.planet.survey = planetSurvey(gasPm.planet, state.currentInfo.richness, state.currentInfo.zone);
   state.scanTarget = gasPm;
   state.scanProgress = 0.55;
   state.card = planetCard(state, gasPm.planet);
   state.log = [
-    'Pirate drone <b>strafing</b> the Emberstar. Returning fire.',
+    'Guardian ships hold orbit over <b>' + gasPm.planet.name + '</b>. Breaking the guard.',
     'Scan resolving <b>' + gasPm.planet.name + '</b> — ring system rich in crystal.',
     'Shield at 54%. Weapon II tracking true.',
   ];
@@ -127,37 +128,33 @@ function stageSystemTick(ctx) {
     ctx.stageData.fillLight = fill;
   }
   ctx.stageData.fillLight.position.copy(shipPos).addScaledVector(toStar, 10).addScaledVector(perp, 6).add(new THREE.Vector3(0, 9, 0));
-  rt.drones.forEach((d, i) => { if (i > 0) { d.alive = false; d.mesh.visible = false; } });
+  rt.drones.forEach((d) => { d.alive = false; d.mesh.visible = false; });
   const u0 = rt.group.userData;
   if (u0.derelict) u0.derelict.position.set(gasPos.x + 190, 0, gasPos.z - 170);
-  if (!rt.drones.length) return;
-  const drone = rt.drones[0];
-  drone.alive = true;
-  drone.hp = 41; drone.hpMax = 62; drone.level = 4;
-  drone.pos.copy(shipPos).addScaledVector(toStar, -13).addScaledVector(perp, -6);
-  drone.pos.y = 1.4;
-  drone.mesh.visible = true;
-  drone.mesh.lookAt(rt.flight.pos.x, drone.pos.y, rt.flight.pos.z);
-  const aimDir = drone.pos.clone().sub(rt.flight.pos).setY(0).normalize();
+  let guardians = rt.guardians.filter((g) => g.planet.id === gasPm.planet.id);
+  if (guardians.length < 2) guardians = rt.guardians.slice(0, 2);
+  if (guardians.length < 2) return;
+  const guardian = poseGuardianPair(guardians, shipPos, gasPos, toStar, perp);
+  const aimDir = guardian.pos.clone().sub(rt.flight.pos).setY(0).normalize();
   rt.flight.heading = Math.atan2(aimDir.x, aimDir.z);
   rt.ship.rotation.y = rt.flight.heading;
-  // Twin beams spanning ship -> drone, refreshed each frame.
+  // Twin beams spanning ship -> guardian, refreshed each frame.
   const from = rt.flight.pos.clone().add(new THREE.Vector3(0, 0.5, 0));
   while (rt.combat.bolts.length < 2) fireBolt(rt.combat, rt.group, from, aimDir, true, 24);
   rt.combat.bolts.forEach((b, i) => {
     const side = new THREE.Vector3(-aimDir.z, 0, aimDir.x).multiplyScalar(i === 0 ? 0.7 : -0.7);
     const a = from.clone().add(side);
-    const c = drone.pos.clone().add(side.clone().multiplyScalar(0.25));
+    const c = guardian.pos.clone().add(side.clone().multiplyScalar(0.25));
     b.mesh.position.copy(a.clone().add(c).multiplyScalar(0.5));
     b.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c.clone().sub(a).normalize());
     b.mesh.scale.set(1.8, a.distanceTo(c) / 5.5, 1.8);
     b.life = 1;
   });
-  spawnBurst(drone.pos, 0x8ef7ff, 7, 13, 0.35);
-  spawnBurst(drone.pos, 0xffa03c, 4, 9, 0.4);
+  spawnBurst(guardian.pos, 0x8ef7ff, 7, 13, 0.35);
+  spawnBurst(guardian.pos, 0xffa03c, 4, 9, 0.4);
   spawnPlume(rt.flight.pos.clone().addScaledVector(aimDir, -3.6).add(new THREE.Vector3(0, 0.2, 0)), aimDir.clone().multiplyScalar(-1), 0.9);
   clearPopups();
-  const sp = projectToScreen(camera, drone.pos.clone().add(new THREE.Vector3(0, 3.4, 0)));
+  const sp = projectToScreen(camera, guardian.pos.clone().add(new THREE.Vector3(0, 4.2, 0)));
   if (sp) addPopup('24', sp.x + 26, sp.y - 8, 'dmg');
   const u = rt.group.userData;
   u.scanRing.visible = true;
