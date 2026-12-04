@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMBERSTAR 3D: Survival Protocol</title>
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud-top" class="hud"></div>
+<div id="hud-left" class="hud"></div>
+<div id="hud-quest" class="hud"></div>
+<div id="hud-log" class="hud"></div>
+<div id="card" class="hud hidden"></div>
+<div id="banner" class="hidden"></div>
+<div id="popups"></div>
+<div id="overlay" class="hidden"></div>
+<div id="shipyard" class="hidden"></div>
+<div id="help" class="hud"></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
